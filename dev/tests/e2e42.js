@@ -1,5 +1,5 @@
 // Chasse par rangs depuis Journée RP : rangs et oiseaux venus d'Iloh (résumé), ratios, oiseau, groupe (tirage commun, meilleur rang,
-// après « avec qui »), tirage figé à la validation, prise choisie à la main ; code commun identique à celui d'Iloh Khurdan.
+// après « avec qui »), tirage figé à la validation, plus de prise à la main ; code commun identique à celui d'Iloh Khurdan.
 // Usage : NONO_EMAIL=… node dev/tests/e2e42.js [largeur]
 const { chromium } = require('playwright'); const fs = require('fs'); const path = require('path');
 const W = +(process.argv[2] || 420);
@@ -49,9 +49,9 @@ const ok = (c, l) => { console.log((c ? '  ok  ' : '  ÉCHEC ') + l); if (!c) pr
   const ym = iso.slice(0, 7), dd = String(+iso.slice(8)), d = await p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
   ok(d[`days/tamachag/months/${ym}`]?.[dd]?.huntRes?.['Chasse en groupe']?.lead === 'tamachag', 'tirage figé et enregistré (huntRes)');
   ok(await p.evaluate(() => { ILOH_LIVE.hunt.ranks.tamachag = 'independant'; ILOH_LIVE.hunt.ranks.taiga = 'independant'; return huntFor('tamachag', 'Chasse en groupe').rank === 'elite'; }), 'fiche validée : le tirage ne bouge plus');
-  await p.evaluate(() => { state.taiga.huntSet = { 'Chasse en groupe': [{ name: 'Mammouth', qty: 1 }] }; });
-  const man = await p.evaluate(() => huntFor('taiga', 'Chasse en groupe'));
-  ok(man.manual && man.catches[0].name === 'Mammouth' && man.bird?.name === 'Faucon crécerelle', 'prise choisie à la main (l\'oiseau garde la sienne)');
+  await p.evaluate(() => { state.taiga.huntSet = { 'Chasse en groupe': [{ name: 'Mammouth', qty: 1 }] }; renderChar('tamachag'); });
+  ok(!(await p.evaluate(() => huntFor('taiga', 'Chasse en groupe').manual)) && await p.locator('[data-hunt-mode]').count() === 0, 'plus de prise choisie à la main (bouton retiré, ancien choix ignoré)');
+  ok(await p.evaluate(() => { setWith('taiga', 'Chasse en groupe', 'shiruun', true, true); const h = huntFor('taiga', 'Chasse en groupe'); return h.rank === 'maitre' && h.lead === 'shiruun' && HUNT_RANKS.find(r => r.id === 'maitre').fail === HUNT_RANKS.find(r => r.id === 'elite').fail; }), 'Shiruun, Maître de chasse : rang le plus haut d\'un groupe (ratios d\'élite)');
   ok(await p.evaluate(() => huntGame('taiga', 'Chasse en groupe').includes('Muu shuwuu') && !huntGame('taiga', 'Chasse en groupe').includes('Tigre')), 'proies proposées : la nouvelle liste (Tigre retiré)');
   ok(await wide(), 'pas de débordement horizontal');
   console.log('erreurs :', errs.length ? errs : 'aucune'); if (errs.length) process.exitCode = 1;
