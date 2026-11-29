@@ -2202,13 +2202,15 @@ const huntWith = (id, label, day) => { const e = sameDay(day, rpDay) ? state[id]
   return e?.huntCrew?.[label] || e?.withActs?.[label] || []; };
 // Tableau de chasse de l'année (wrap).
 const huntYear = (c, x) => {
-  const outs = x.filled.flatMap(([d, r]) => r.acts.filter(a => HUNTS[c.id]?.acts[a]).map(a => huntFor(c.id, a, d)));
+  const outs = x.filled.flatMap(([d, r]) => r.acts.filter(a => HUNTS[c.id]?.acts[a]).map(a => huntFor(c.id, a, d))).filter(h => h && !h.wait && !h.none);
   if (!outs.length) return null;
   const wins = outs.filter(h => h.catches.length);
   const all = wins.flatMap(h => h.catches);
   const byName = tally(all.flatMap(k => Array(k.qty).fill(k.name)));
-  const rarest = byName.map(([n]) => HUNTS[c.id].game.find(g => g.name === n)).sort((a, b) => a.weight - b.weight)[0];
-  const rarestSolo = rarest && outs.some(h => h.mode === 'solo' && h.catches.some(k => k.name === rarest.name)) && rarest.soloWeight !== undefined;
+  // Rareté : poids de l'ancienne table, sinon gibier exceptionnel > grand > petit.
+  const weightOf = n => KHURDAN_HUNT.game.find(g => g.name === n)?.weight ?? (huntCat(n) === 'exc' ? .2 : huntCat(n) === 'grand' ? 2 : 5);
+  const rarest = byName.map(([n]) => ({ name: n, weight: weightOf(n), solo: KHURDAN_HUNT.game.find(g => g.name === n)?.soloWeight !== undefined || huntCat(n) === 'exc' })).sort((a, b) => a.weight - b.weight)[0];
+  const rarestSolo = rarest && rarest.solo && outs.some(h => h.mode === 'solo' && h.catches.some(k => k.name === rarest.name));
   return { outs: outs.length, solo: outs.filter(h => h.mode === 'solo').length, group: outs.filter(h => h.mode === 'group').length,
     wins: wins.length, empty: outs.length - wins.length, total: byName.reduce((a, [, n]) => a + n, 0), byName, rarest, rarestSolo };
 };
@@ -2222,18 +2224,94 @@ const huntYearHtml = (c, x) => {
     </div>
     ${h.byName.length ? `<table class="duel hunt-table"><thead><tr><th>Gibier</th><th>Nombre</th></tr></thead><tbody>${h.byName.map(([n, q]) => `<tr><th>${esc(n)}</th><td>${q}</td></tr>`).join('')}</tbody></table>` : ''}`;
 };
-// Prise choisie à la main (au lieu du tirage au sort) : gardée sur la journée (huntSet[activité] = [{ name, qty }]).
-const huntManual = (id, label, day) => sameDay(day, rpDay) ? state[id]?.huntSet?.[label]
-  : typeof HISTORY !== 'undefined' ? HISTORY[id]?.[keyOf(day)]?.huntSet?.[label] : null;
-const huntGame = (id, label) => { const h = HUNTS[id], mode = h?.acts[label]; return !mode ? [] : h.game.filter(g => mode === 'group' || !g.group).map(g => g.name); };
-const huntFor = (id, label, day = rpDay) => {
-  const h = HUNTS[id], mode = h?.acts[label]; if (!mode) return null;
-  // Personnage qui s'est joint à la chasse d'un autre (« J'y participe aussi ») : pas de tirage, la prise est sur la fiche d'origine.
-  const je = sameDay(day, rpDay) ? state[id] : typeof HISTORY !== 'undefined' ? HISTORY[id]?.[keyOf(day)] : null; if (je?.joinedOf?.[label]) return null;
-  const man = huntManual(id, label, day);
-  if (Array.isArray(man)) return { mode, manual: true, catches: man.map(x => ({ name: x.name, qty: Math.max(1, +x.qty || 1) })) };
-  const k = keyOf(day) + ':' + id + ':' + label;
-  if (seeded(k + 'ok') >= h.odds[mode]) return { mode, catches: [] };          // bredouille
+// Chasse (Journée RP) : rangs, oiseaux et dernières prises rares viennent d'Iloh Khurdan (résumé déposé par le service),
+// sinon les valeurs de départ. Les personnages propres à l'Iloh sont nommés d'après ce résumé.
+const huntInfo = () => { const h = ILOH_LIVE?.hunt; return { ranks: h?.ranks || HUNT_DEFAULT.ranks, birds: h?.birds || HUNT_DEFAULT.birds, rare: h?.rare || {} }; };
+const huntFemOf = id => isChar(id) ? isFem(id) : !!ILOH_LIVE?.hunt?.fem?.[id];
+const huntNameOf = id => isChar(id) ? nameOf(id) : ILOH_LIVE?.names?.[id] || id;
+// ==== Chasse : code commun à Journée RP et Iloh Khurdan (garder les deux copies identiques, vérifié par les tests) ====
+// Depuis HUNT_START : chaque chasseur a un rang (attribué par le Maître de chasse) qui fixe ses chances ; en groupe, un seul
+// tirage pour tout le groupe, avec les ratios du meilleur rang ; l'oiseau de chaque chasseur rapporte sa propre prise (selon le
+// rang de son maître et sa taille). Le tirage se fait une fois le groupe indiqué ; il est figé sur la fiche à sa validation
+// (huntRes). Avant HUNT_START : l'ancienne table (journées passées inchangées). huntInfo() : rangs, oiseaux, dernières prises rares.
+const HUNT_START = '2026-11-30';
+const HUNT_PETIT = ['Grenouille', 'Rat', 'Souris', 'Gerbille', 'Perdrix', 'Pigeon', 'Moineau', 'Lapin', 'Marmotte', 'Écureuil', 'Faisan', 'Lièvre'];
+const HUNT_EXC = ['Ours', 'Mammouth', 'Vochu', 'Bibao', 'Mahishasura', 'Manikantha'];
+const huntCat = n => HUNT_EXC.includes(n) ? 'exc' : HUNT_PETIT.includes(n) ? 'petit' : 'grand';
+const BIRD_S = ['Moineau', 'Lapin', 'Écureuil', 'Grenouille', 'Rat', 'Souris', 'Gerbille'], BIRD_M = ['Faisan', 'Lapin', 'Lièvre', 'Perdrix', 'Pigeon'];
+const BIRD_L = [...BIRD_M, 'Marmotte'], BIRD_XL = ['Renard', 'Biche', 'Chevreuil', 'Cerf', 'Antilope'];
+const HUNT_TOP = ['Perdrix', 'Pigeon', 'Faisan', 'Lièvre', 'Marmotte', 'Lapin', 'Renard', 'Antilope', 'Biche', 'Gazelle', 'Chevreuil', 'Loup', 'Hainag', 'Gulo gulo', 'Gedan', 'Manzasiri', 'Yak', 'Caprin', 'Sanglier', 'Muu shuwuu', 'Cerf'];
+// fail : rentrer bredouille ; simple : [part des prises simples, liste] (le reste : prises difficiles) ; rare : une fois tous les 3 mois
+// (1 chance sur 10 quand elle est possible, une seule prise) ; n : chances d'avoir 1, 2, 3… prises ; multiSimple : plusieurs prises
+// seulement pour les prises simples ; birds : oiseau par taille (fail, prey : [[part, liste]…], n).
+const HUNT_RANKS = [
+  { id: 'independant', m: 'Indépendant', f: 'Indépendante', fail: .5, simple: [.7, ['Grenouille', 'Rat', 'Souris', 'Gerbille']], hard: ['Perdrix', 'Pigeon', 'Moineau', 'Lapin', 'Marmotte', 'Écureuil'], rare: [], n: [1],
+    birds: { petit: { fail: .4, prey: [[1, BIRD_S]], n: [1] } } },
+  { id: 'initie', m: 'Initié', f: 'Initiée', fail: .3, simple: [.7, ['Perdrix', 'Pigeon', 'Moineau', 'Lapin', 'Écureuil', 'Rat', 'Souris', 'Gerbille', 'Marmotte']], hard: ['Faisan', 'Lièvre', 'Biche', 'Antilope', 'Renard'], rare: ['Gazelle', 'Chevreuil', 'Loup'], n: [.8, .2],
+    birds: { petit: { fail: .3, prey: [[1, BIRD_S]], n: [.8, .2] } } },
+  { id: 'confirme', m: 'Confirmé', f: 'Confirmée', fail: .2, simple: [.7, ['Perdrix', 'Pigeon', 'Faisan', 'Lièvre', 'Marmotte', 'Lapin', 'Renard', 'Antilope', 'Biche']], hard: ['Loup', 'Sanglier', 'Hainag', 'Gedan', 'Chevreuil', 'Gazelle'], rare: ['Manzasiri', 'Sanglier', 'Gulo gulo', 'Yak', 'Caprin'], n: [.6, .4],
+    birds: { petit: { fail: .2, prey: [[1, BIRD_S]], n: [1] }, moyen: { fail: .4, prey: [[.7, BIRD_S], [.3, BIRD_M]], n: [1] } } },
+  { id: 'avance', m: 'Avancé', f: 'Avancée', fail: .1, simple: [.7, ['Perdrix', 'Pigeon', 'Moineau', 'Lièvre', 'Marmotte', 'Faisan', 'Lapin', 'Renard', 'Antilope', 'Biche', 'Gazelle', 'Chevreuil', 'Loup', 'Sanglier', 'Hainag']], hard: ['Manzasiri', 'Yak', 'Caprin', 'Sanglier', 'Gulo gulo', 'Gedan'], rare: ['Ours', 'Muu shuwuu'], n: [.5, .5],
+    birds: { petit: { fail: .1, prey: [[1, BIRD_S]], n: [.6, .4] }, moyen: { fail: .3, prey: [[.7, BIRD_S], [.3, BIRD_M]], n: [1] } } },
+  { id: 'mentor', m: 'Mentor', f: 'Mentor', fail: .05, simple: [.8, ['Perdrix', 'Pigeon', 'Faisan', 'Lièvre', 'Marmotte', 'Lapin', 'Renard', 'Antilope', 'Biche', 'Gazelle', 'Chevreuil', 'Loup', 'Hainag', 'Gulo gulo', 'Gedan', 'Manzasiri', 'Yak']], hard: ['Sanglier', 'Muu shuwuu', 'Baras', 'Caprin'], rare: ['Ours', 'Mammouth'], rareGroup: ['Mammouth'], n: [.4, .5, .1],
+    birds: { petit: { fail: .1, prey: [[1, BIRD_S]], n: [.5, .5] }, moyen: { fail: .2, prey: [[.7, BIRD_S], [.3, BIRD_M]], n: [.8, .2] } } },
+  { id: 'specialiste', m: 'Spécialiste', f: 'Spécialiste', fail: .05, simple: [.9, HUNT_TOP], hard: ['Ours', 'Mammouth'], rare: ['Bibao', 'Vochu'], n: [1 / 3, 1 / 3, 1 / 3], multiSimple: true,
+    birds: { petit: { fail: .1, prey: [[1, BIRD_S]], n: [1 / 3, 1 / 3, 1 / 3] }, moyen: { fail: .1, prey: [[.7, BIRD_S], [.3, BIRD_M]], n: [.6, .4] }, grand: { fail: .2, prey: [[.3, BIRD_S], [.6, BIRD_L], [.1, BIRD_XL]], n: [.6, .4] } } },
+  { id: 'expert', m: 'Expert', f: 'Experte', fail: .05, simple: [.7, HUNT_TOP], hard: ['Ours', 'Mammouth', 'Vochu', 'Bibao'], rare: ['Mahishasura', 'Manikantha'], n: [.2, .5, .3], multiSimple: true,
+    birds: { petit: { fail: .05, prey: [[1, BIRD_S]], n: [.1, .5, .4] }, moyen: { fail: .1, prey: [[.6, BIRD_S], [.4, BIRD_M]], n: [.3, .6, .1] }, grand: { fail: .1, prey: [[.1, BIRD_S], [.6, BIRD_L], [.3, BIRD_XL]], n: [.4, .6] } } },
+  { id: 'elite', m: "Chasseur d'élite", f: "Chasseuse d'élite", fail: .01, simple: [.7, HUNT_TOP], hard: ['Ours', 'Mammouth', 'Vochu', 'Bibao'], rare: ['Mahishasura', 'Manikantha'], n: [.05, .5, .4, .05], multiSimple: true,
+    birds: { petit: { fail: .03, prey: [[1, BIRD_S]], n: [.1, .4, .5] }, moyen: { fail: .05, prey: [[.5, BIRD_S], [.5, BIRD_M]], n: [.2, .6, .2] }, grand: { fail: .1, prey: [[.1, BIRD_S], [.5, BIRD_L], [.4, [...BIRD_XL, 'Loup', 'Gazelle', 'Gedan']]], n: [.3, .6, .1] } } },
+];
+const HUNT_ALL = [...new Set(HUNT_RANKS.flatMap(r => [...r.simple[1], ...r.hard, ...r.rare, ...Object.values(r.birds).flatMap(b => b.prey.flatMap(p => p[1]))]))].sort((a, b) => a.localeCompare(b, 'fr'));
+const BIRD_SIZES = { petit: 'Petit', moyen: 'Moyen', grand: 'Grand' };
+// Rangs et oiseaux au départ (la joueuse de Shiruun les modifie ensuite dans l'onglet « Maître de chasse »).
+const HUNT_DEFAULT = {
+  ranks: { reaksa: 'elite', tamachag: 'elite', ankhbayar: 'mentor', khokkutsai: 'confirme', buyan: 'confirme', altan: 'confirme', taiga: 'initie', taivan: 'initie', djokhodthai: 'independant', javkhaanhun: 'independant' },
+  birds: { tamachag: { name: 'Aigle royal', traits: 'indépendant et neutre', size: 'grand' }, taiga: { name: 'Faucon crécerelle', traits: 'gracieux et rebelle', size: 'petit' },
+    reaksa: { name: 'Faucon gerfaut', traits: 'gracieux et rebelle', size: 'grand' }, shiruun: { name: 'Buse féroce', traits: 'maladroit et obéissant', size: 'grand' },
+    ankhbayar: { name: 'Faucon pèlerin', traits: 'habile et obéissant', size: 'moyen' }, buyan: { name: 'Épervier shikra', traits: 'indépendant et rebelle', size: 'petit' },
+    altan: { name: 'Autour des palombes', traits: 'gourmand et obéissant', size: 'moyen' }, khokkutsai: { name: 'Épervier shikra', traits: 'gracieux et neutre', size: 'petit' },
+    djokhodthai: { name: 'Hibou petit-duc', traits: 'fuyard et neutre', size: 'petit' } } };
+const huntRankOf = id => { const r = huntInfo().ranks?.[id]; return HUNT_RANKS.find(x => x.id === (typeof r === 'string' ? r : r?.rank)) || null; };
+const huntRankName = (r, fem) => r ? (fem ? r.f : r.m) : '';
+const huntBirdOf = id => huntInfo().birds?.[id] || null;
+const huntDays = (a, b) => Math.round((Date.parse(b + 'T12:00:00') - Date.parse(a + 'T12:00:00')) / 864e5);
+// Prise rare possible : aucune dans les 3 derniers mois (le jour même compte comme possible, pour un tirage stable).
+const huntRareOk = (id, iso) => { const last = huntInfo().rare?.[id]; return !last || last >= iso || huntDays(last, iso) >= 90; };
+const huntPick = (dist, r) => { let acc = 0; const i = dist.findIndex(p => (acc += p) > r); return (i < 0 ? dist.length - 1 : i) + 1; };
+const huntTally = names => tally(names).map(([name, qty]) => ({ name, qty }));
+const huntDraw = (rank, k, group, rareOk) => {
+  if (seeded(k + 'ok') < rank.fail) return { catches: [] };
+  const rares = rank.rare.filter(n => group || !(rank.rareGroup || []).includes(n));
+  if (rareOk && rares.length && seeded(k + 'rare') < .1) return { catches: [{ name: rares[Math.floor(seeded(k + 'rn') * rares.length)], qty: 1 }], rare: true };
+  const simple = seeded(k + 'cat') < rank.simple[0], list = simple ? rank.simple[1] : rank.hard;
+  const n = !simple && rank.multiSimple ? 1 : huntPick(rank.n, seeded(k + 'n'));
+  return { catches: huntTally(Array.from({ length: n }, (_, i) => list[Math.floor(seeded(k + 'g' + i) * list.length)])) };
+};
+// Oiseau : selon le rang de son maître ; un oiseau plus grand que ce que le rang prévoit chasse comme la plus grande taille prévue.
+const huntBirdDraw = (id, k) => { const b = huntBirdOf(id), rank = huntRankOf(id); if (!b || !rank) return null;
+  const sizes = Object.keys(BIRD_SIZES); let i = sizes.indexOf(b.size); while (i > 0 && !rank.birds[sizes[i]]) i--; const t = rank.birds[sizes[Math.max(0, i)]]; if (!t) return null;
+  if (seeded(k + 'bok') < t.fail) return { name: b.name, catches: [] };
+  const n = huntPick(t.n, seeded(k + 'bn'));
+  return { name: b.name, catches: huntTally(Array.from({ length: n }, (_, j) => { const L = t.prey[huntPick(t.prey.map(p => p[0]), seeded(k + 'bl' + j)) - 1][1]; return L[Math.floor(seeded(k + 'bg' + j) * L.length)]; })) }; };
+const huntEntry = (id, day) => sameDay(day, rpDay) ? state[id] : typeof HISTORY !== 'undefined' ? HISTORY[id]?.[keyOf(day)] : null;
+const huntIsId = x => typeof x === 'string' && /^[a-z]+$/.test(x);
+// Tirage du jour (sans ce qui est figé sur la fiche) : wait = le groupe n'est pas encore indiqué ; none = aucun chasseur classé.
+const huntLive = (id, label, day, mode) => { const iso = isoDay(day), bk = 'h2:' + iso + ':' + id + ':' + mode;
+  if (mode === 'solo') { const rank = huntRankOf(id); if (!rank) return { none: true, catches: [] };
+    return { ...huntDraw(rank, bk, false, huntRareOk(id, iso)), rank: rank.id, lead: id, bird: huntBirdDraw(id, bk) }; }
+  const crew = [...new Set([id, ...huntWith(id, label, day)])].filter(huntIsId).sort();
+  if (crew.length < 2 && !huntWith(id, label, day).length) return { wait: true, catches: [] };   // personne d'indiqué (un PNJ compte)
+  const bird = huntBirdDraw(id, bk);
+  // Un membre du groupe a déjà validé sa fiche avec le même groupe : même tableau de chasse.
+  for (const x of crew) { const f = x !== id && huntEntry(x, day)?.done ? huntEntry(x, day).huntRes?.[label] : null;
+    if (f && !f.wait && !f.none && (f.crew || []).join() === crew.join()) return { catches: f.catches || [], rare: !!f.rare, rank: f.rank, lead: f.lead, crew, bird }; }
+  const ranked = crew.map(x => [x, huntRankOf(x)]).filter(([, r]) => r); if (!ranked.length) return { none: true, crew, catches: [], bird };
+  const [lead, rank] = ranked.sort((a, b) => HUNT_RANKS.indexOf(b[1]) - HUNT_RANKS.indexOf(a[1]) || a[0].localeCompare(b[0]))[0];
+  return { ...huntDraw(rank, 'h2:' + iso + ':' + crew.join(',') + ':group', true, huntRareOk(lead, iso)), rank: rank.id, lead, crew, bird }; };
+// Ancienne table (journées avant HUNT_START).
+const huntLegacy = (id, label, day, mode) => { const h = HUNTS[id], k = keyOf(day) + ':' + id + ':' + label;
+  if (seeded(k + 'ok') >= h.odds[mode]) return { catches: [] };
   const wOf = g => mode === 'solo' ? (g.group ? 0 : g.soloWeight ?? g.weight) : g.weight;
   const pool = h.game.filter(g => wOf(g) > 0), total = pool.reduce((a, g) => a + wOf(g), 0);
   const n = 1 + Math.floor(seeded(k + 'n') * h.max[mode]);
@@ -2241,10 +2319,29 @@ const huntFor = (id, label, day = rpDay) => {
   const draw = (i, from, t, salt) => { let r = seeded(k + salt + i) * t; return from.find(g => (r -= wOf(g)) < 0) || from.at(-1); };
   const catches = Array.from({ length: n }, (_, i) => { const g = draw(i, pool, total, 'g');
     if (mode !== 'group' || !g.keep || seeded(k + 'keep' + i) < (expert ? g.keep.expert : g.keep.base)) return g;
-    const rest = pool.filter(x => x !== g); return draw(i, rest, rest.reduce((a, x) => a + wOf(x), 0), 're'); });   // pas de mammouth cette fois
-  return { mode, catches: tally(catches.map(g => g.name)).map(([name, qty]) => ({ name, qty })) };
+    const rest = pool.filter(x => x !== g); return draw(i, rest, rest.reduce((a, x) => a + wOf(x), 0), 're'); });
+  return { catches: huntTally(catches.map(g => g.name)), legacy: true }; };
+// Prise choisie à la main (au lieu du tirage au sort) : gardée sur la journée (huntSet[activité] = [{ name, qty }]).
+const huntManual = (id, label, day) => huntEntry(id, day)?.huntSet?.[label];
+const huntGame = (id, label) => HUNTS[id]?.acts[label] ? HUNT_ALL : [];
+const huntFor = (id, label, day = rpDay) => {
+  const h = HUNTS[id], mode = h?.acts[label]; if (!mode) return null;
+  // Personnage qui s'est joint à la chasse d'un autre (« J'y participe aussi ») : pas de tirage, la prise est sur la fiche d'origine.
+  const je = huntEntry(id, day); if (je?.joinedOf?.[label]) return null;
+  const fz = je?.done ? je.huntRes?.[label] : null;
+  const r = fz ? { ...fz } : isoDay(day) < HUNT_START ? huntLegacy(id, label, day, mode) : huntLive(id, label, day, mode);
+  const man = huntManual(id, label, day);
+  if (Array.isArray(man)) return { ...r, mode, manual: true, wait: false, none: false, rare: false, catches: man.map(x => ({ name: x.name, qty: Math.max(1, +x.qty || 1) })) };
+  return { ...r, mode };
 };
-const huntText = h => !h ? '' : h.catches.length ? h.catches.map(c => (c.qty > 1 ? c.qty + ' × ' : '') + c.name).join(', ') : 'bredouille';
+// À la validation de la fiche : le tirage du jour est figé (il ne bouge plus si les rangs ou les groupes changent ensuite).
+const huntFreeze = id => { const s = state[id], out = {};
+  [...s.checked].forEach(l => { const mode = HUNTS[id]?.acts[l]; if (!mode || s.joinedOf?.[l] || isoDay(rpDay) < HUNT_START) return; out[l] = huntLive(id, l, rpDay, mode); });
+  if (Object.keys(out).length) s.huntRes = JSON.parse(JSON.stringify(out)); else delete s.huntRes; };
+const huntCatchTxt = L => L.map(c => (c.qty > 1 ? c.qty + ' × ' : '') + c.name).join(', ');
+const huntBirdTxt = b => !b ? '' : `${b.name} : ${b.catches.length ? huntCatchTxt(b.catches) : 'rien'}`;
+const huntText = h => !h ? '' : h.wait ? 'tirage une fois le groupe indiqué' : h.none ? 'aucun chasseur classé' : (h.catches.length ? huntCatchTxt(h.catches) : 'bredouille') + (h.bird ? ' ; ' + huntBirdTxt(h.bird) : '');
+// ==== Fin du code commun de la chasse ====
 // Même présentation que « Nuit chaude » : cases à cocher avec une petite icône.
 // « Avec qui ? » pour la nuit calme : mêmes choix que pour la nuit chaude (partenaire, amants), plus tout personnage.
 const calmWithPicker = (id, scope) => {
@@ -2510,7 +2607,11 @@ function renderCharNow(id) {
     const regionOpts = sel => c.regions.map(r => `<option value="${r}" ${sel === r ? 'selected' : ''}>${REGIONS[r].label}</option>`).join('');
     const trip = label === 'Voyage' && on && s.trip ? `<p class="act-detail">${icon('route')}<span>${(b => b ? esc(b) : 'Détails dans la section « Voyage », plus bas')(tripBits(s.trip))}</span></p>` : '';
     const hunt = on ? huntFor(id, label) : null;
-    const huntRow = hunt ? `<p class="hunt ${hunt.catches.length ? '' : 'empty'}">${icon('target')}<span>${hunt.catches.length ? 'Prises : ' + esc(huntText(hunt)) : (isFem(id) ? 'Rentrée bredouille' : 'Rentré bredouille')}</span></p>
+    const huntRank = hunt && !hunt.legacy && hunt.rank ? HUNT_RANKS.find(r => r.id === hunt.rank) : null;
+    const huntRow = hunt?.wait ? `<p class="hunt wait">${icon('users')}<span>Indique avec qui se déroule la chasse : le tirage se fait ensuite, le même pour tout le groupe.</span></p>`
+      : hunt?.none ? `<p class="hunt empty">${icon('target')}<span>${hunt.mode === 'solo' ? `${esc(nameOf(id))} n'a pas encore de rang de chasse` : 'Aucun chasseur classé dans le groupe'} : pas de tirage (le Maître de chasse attribue les rangs).</span></p>`
+      : hunt ? `<p class="hunt ${hunt.catches.length ? '' : 'empty'}">${icon('target')}<span>${hunt.catches.length ? 'Prises : ' + esc(huntCatchTxt(hunt.catches)) + (hunt.rare ? ' <small class="hunt-rare">prise rare</small>' : '') : (isFem(id) ? 'Rentrée bredouille' : 'Rentré bredouille')}${huntRank && !hunt.manual ? ` <small class="hunt-rank">· ratios ${hunt.mode === 'group' ? 'du groupe : ' : ''}${esc(huntRankName(huntRank, huntFemOf(hunt.lead || id)))}${hunt.mode === 'group' && hunt.lead ? ` (${esc(huntNameOf(hunt.lead))})` : ''}</small>` : ''}</span></p>
+      ${hunt.bird ? `<p class="hunt bird ${hunt.bird.catches.length ? '' : 'empty'}">${icon('feather')}<span>${esc(hunt.bird.name)} : ${hunt.bird.catches.length ? esc(huntCatchTxt(hunt.bird.catches)) : 'rien cette fois'}</span></p>` : ''}
       <div class="hunt-edit"><div class="place-list" role="group" aria-label="Prise">
         <button type="button" data-hunt-mode="${esc(label)}" data-v="draw" aria-pressed="${!hunt.manual}">Tirage au sort</button>
         <button type="button" data-hunt-mode="${esc(label)}" data-v="manual" aria-pressed="${!!hunt.manual}">Je choisis la prise</button></div>
@@ -3057,7 +3158,7 @@ function renderCharNow(id) {
     else s.specials.push(v);
     s.checked.add(v); renderChar(id);
   });
-  document.getElementById('done-'+id).addEventListener('click', () => { s.done = true; s.doneAt ??= Date.now(); renderNav(); renderChar(id); window.RP_SYNC?.saveNow(); window.RP_DISCORD?.send(id); });
+  document.getElementById('done-'+id).addEventListener('click', () => { s.done = true; s.doneAt ??= Date.now(); huntFreeze(id); renderNav(); renderChar(id); window.RP_SYNC?.saveNow(); window.RP_DISCORD?.send(id); });
 }
 
 function go(id) { resetSpacer(); lastPage = null; current = id; renderNav(); id === 'home' ? renderHome() : renderChar(id); window.scrollTo({ top:0 }); if (ilohRepostIds.has(id)) ilohRepost(id); }
@@ -3087,7 +3188,7 @@ initPlaces();
 // ---------- Persistance : ce que sync.js lit et enregistre dans Firestore ----------
 // Journée d'un personnage (champs enregistrés ; le reste de state[id] ne sert qu'à l'affichage).
 const ENTRY_KEYS = ['withFrom', 'mood', 'checked', 'specials', 'slots', 'places', 'region', 'zone', 'trip', 'done', 'doneAt', 'phys', 'physNote',
-  'details', 'mental', 'stateNotes', 'nightStates', 'nightNote', 'nightNotes', 'intime', 'intimeWith', 'huntSet', 'faits', 'dayEvents', 'infos', 'violet', 'jais', 'set', 'setLate', 'lateAt', 'wait', 'door', 'callPartner', 'returnHour', 'contractOff', 'discordMsg', 'hideIloh', 'hideS9', 'withActs', 'privWith', 'reopens', 'ilohOps', 'joinedOf', 'huntCrew'];
+  'details', 'mental', 'stateNotes', 'nightStates', 'nightNote', 'nightNotes', 'intime', 'intimeWith', 'huntSet', 'faits', 'dayEvents', 'infos', 'violet', 'jais', 'set', 'setLate', 'lateAt', 'wait', 'door', 'callPartner', 'returnHour', 'contractOff', 'discordMsg', 'hideIloh', 'hideS9', 'withActs', 'privWith', 'reopens', 'ilohOps', 'joinedOf', 'huntCrew', 'huntRes'];
 const freshEntry = () => ({ mood:'', checked:new Set(), specials:[], slots:{}, places:new Set(), done:false, phys:new Set(), mental:new Set(), stateNotes:{}, nightStates:new Set() });
 // Firestore ne connaît ni les Set ni les Date : on les encode.
 const enc = v => v instanceof Set ? { $set: [...v].map(enc) } : v instanceof Date ? { $date: v.toISOString() }
