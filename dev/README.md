@@ -34,6 +34,7 @@ NONO_EMAIL=… node dev/tests/e2e35.js             # nouvelles en attente : gard
 NONO_EMAIL=… node dev/tests/e2e43.js             # appel à Viggo : sur le récap, jamais envoyé si la nuit a changé (autre fiche, autre appareil)
 NONO_EMAIL=… node dev/tests/e2e44.js             # nuit de Khopses avec un client : la nuit de Viggo ne l'efface plus
 NONO_EMAIL=… node dev/tests/e2e45.js             # wrap : activités communes acceptées dans Iloh Khurdan / S9 Interact' comptées
+NONO_EMAIL=… node dev/tests/e2e46.js             # wrap de Khopses : « Côté clients » et duel clients contre Viggo
 node dev/tests/e2e36.js                          # jour de travail de Khopses : pas de nuit avec Viggo, dans les deux sens
 NONO_EMAIL=… node dev/tests/e2e20.js             # Iloh Khurdan : masquer une activité (ce jour-là, toujours)
 NONO_EMAIL=… node dev/tests/e2e21.js             # Echo et Prism : commande de malbouffe commune (même restaurant)

@@ -2475,7 +2475,7 @@ const dayRecord = (c, d) => {
   if (sameDay(d, rpDay)) {
     const bAdd = ilohAddedOf(ilohBackOf(c.id, d), s.checked);   // activités communes acceptées dans Iloh Khurdan / S9 Interact'
     const filled = s.done || s.mood || s.checked.size || rpPlayed[c.id] || s.trip || bAdd.length;
-    return filled ? { rp: rpPlayed[c.id] || null, mood: s.mood, acts: [...s.checked], ilohAdded: bAdd, slots: s.slots, place: s.places.size ? [...s.places][0] : '', region: s.region || homeRegion(c.id),
+    return filled ? { rp: rpPlayed[c.id] || null, mood: s.mood, acts: [...s.checked], ilohAdded: bAdd, returnHour: s.returnHour ?? null, call: !!s.callPartner, slots: s.slots, place: s.places.size ? [...s.places][0] : '', region: s.region || homeRegion(c.id),
       cond, hot: nightOf(c.id).hot, with: nightOf(c.id).with || null, trip: !!s.trip, tripInfo: s.trip ? { from: s.trip.from.region, to: s.trip.to.region, modes: [...(s.trip.modes || [])], minutes: s.trip.minutes || 0, reason: s.trip.reason || '' } : null,
       phys: [...(s.phys || [])], mental: [...(s.mental || [])], nightStates: [...(s.nightStates || [])], nightNote: s.nightNote || '', nightNotes: { ...(s.nightNotes || {}) }, calmWith: calmWithOf(c.id), intime: s.intime || '', nefaste: [NEF.host, NEF.partner].includes(c.id) ? nefText() : '', faits: s.faits || '', intimeWith: [...(s.intimeWith || [])], withActs: { ...(s.withActs || {}) }, privWith: { ...(s.privWith || {}) }, notes: { ...(s.stateNotes || {}) }, real: true } : null;
   }
@@ -2504,7 +2504,8 @@ const dayRecord = (c, d) => {
     acts, slots, place, region: place ? PLACE_REGION[place] : home,
     // les nuits d'un couple sont tirées ensemble, pour que les deux fiches concordent
     cond, hot: hotNight, trip: !!tripInfo, tripInfo,
-    with: hotNight ? (loversOf(c.id).length && seeded(k + 'with') < .4 ? loversOf(c.id)[Math.floor(seeded(k + 'w2') * loversOf(c.id).length)] : partnerOf(c.id)) : null,   // exemple : partenaire tiré au hasard
+    with: hotNight ? (CLIENT_PARTNER[c.id] && seeded(k + 'cl') < .55 ? 'client' : loversOf(c.id).length && seeded(k + 'with') < .4 ? loversOf(c.id)[Math.floor(seeded(k + 'w2') * loversOf(c.id).length)] : partnerOf(c.id)) : null,   // exemple : partenaire tiré au hasard
+    returnHour: CLIENT_PARTNER[c.id] && hotNight ? 1 + Math.floor(seeded(k + 'rh') * 7) : null, call: !!CLIENT_PARTNER[c.id] && seeded(k + 'call') < .3,
     phys: hotNight && seeded(k + 'ep') < .35 ? ['Éprouvé de la nuit'] : physRoll < .15 ? [PHYS[1 + Math.floor(seeded(k + 'ff') * (PHYS.length - 2))]] : [],
   };
 };
@@ -2666,6 +2667,37 @@ const battleHtml = (c, x) => {
         : `Mention spéciale à ${L(ra)}, ${F(ra) ? 'celle' : 'celui'} ${fem ? 'qui lui a le plus fait trembler les jambes' : 'qui a le plus vidé ses réserves'} : ${ra.rough} réveil${ra.rough > 1 ? 's' : ''} « ${physLabel(c.id, 'Éprouvé de la nuit').toLowerCase()} ».${ra.n < a.n ? ' Moins souvent, mais plus fort.' : ''}`}</p>
     </div>`;
 };
+// Wrap de Khopses : ses nuits avec un client, et le duel clients contre Viggo.
+const DAY_FULL = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+const clientsHtml = (c, x) => {
+  const v = CLIENT_PARTNER[c.id]; if (!v) return '';
+  const hot = x.filled.filter(([, r]) => r.hot), cl = hot.filter(([, r]) => r.with === 'client');
+  const withV = hot.filter(([, r]) => (r.with || partnerOf(c.id)) === v).length;
+  if (!cl.length && !withV) return '';
+  const V = esc(nameOf(v)), card = (label, value, small = '') => `<div class="fx"><span class="fx-label">${label}</span><b>${value}</b>${small ? `<small>${small}</small>` : ''}</div>`;
+  const top = tally(cl.map(([d]) => d.getMonth()))[0];
+  const rets = cl.filter(([, r]) => r.returnHour != null);
+  const avg = rets.length ? Math.round(rets.reduce((a, [, r]) => a + r.returnHour, 0) / rets.length) : null;
+  const latest = rets.reduce((a, [d, r]) => !a || r.returnHour > a.h ? { h: r.returnHour, d } : a, null);
+  const calls = cl.filter(([, r]) => r.call).length;
+  const days = [...(WORKDAYS[c.id] || [])].sort((a, b) => a - b).map(i => DAY_FULL[i - 1]);
+  const max = Math.max(1, cl.length, withV), win = withV > cl.length ? 'v' : cl.length > withV ? 'c' : '';
+  return `<h3 class="wrap-sec">Côté clients</h3>
+    <div class="fx-grid">
+      ${card('Nuits avec un client', cl.length, pct(cl.length, hot.length) + ' % de ses nuits chaudes')}
+      ${top ? card('Mois le plus chargé', MONTHS[+top[0]], top[1] + ' client' + (top[1] > 1 ? 's' : '')) : ''}
+      ${avg !== null ? card('Retour à la maison', 'vers ' + avg + ' h', `au plus tard à ${latest.h} h, le ${fmtDay(latest.d)}`) : ''}
+      ${cl.length ? card('Appels à ' + V, calls, calls ? 'pendant une nuit avec un client' : 'jamais pendant une nuit avec un client') : ''}
+      ${days.length ? card('Jours de travail', ilohAnd(days)) : ''}
+    </div>
+    <div class="battle">
+      <div class="battle-row ${win === 'v' ? 'win' : ''}"><span>${V}</span><div class="bar"><i style="width:${Math.round(withV * 100 / max)}%"></i></div><b>${withV}</b></div>
+      <div class="battle-row ${win === 'c' ? 'win' : ''}"><span>Les clients</span><div class="bar"><i style="width:${Math.round(cl.length * 100 / max)}%"></i></div><b>${cl.length}</b></div>
+      <p class="battle-joke">${win === 'v' ? `${V} garde l'avantage : la maison reste son lit préféré.`
+        : win === 'c' ? `Les clients ont eu sa préférence cette année… ${V} a beaucoup dormi seul.`
+        : `Égalité parfaite entre ${V} et les clients : ${esc(c.name)} partage ses nuits à parts égales.`}</p>
+    </div>`;
+};
 const faceStats = (c, y) => { const x = wrapExtras(c, y); return { name:c.name, days:x.filled.length, trips:x.trips.length, km:x.km, nights:x.filled.filter(([, r]) => r.hot).length, top: tally(x.filled.flatMap(([, r]) => actsOf(r)))[0]?.[0] || '—' }; };
 const wrapExtrasHtml = (c, y) => {
   const x = wrapExtras(c, y), lateRatio = pct(x.late, x.late + x.early);
@@ -2714,6 +2746,7 @@ const wrapExtrasHtml = (c, y) => {
       ${x.khurdan.length ? card('Grands jours khurdans', x.khurdan.length + ' jours', [...new Set(x.khurdan.map(k => k.startsWith('Départ') ? 'transhumances' : k))].join(', ')) : ''}
     </div>
     ${nightPartners(c, x).length >= 2 ? battleHtml(c, x) : ''}
+    ${clientsHtml(c, x)}
     ${huntYearHtml(c, x)}
     <h3 class="wrap-sec">Météo intérieure</h3>
     <div class="frieze">${x.frieze.map((mo, i) => `<span style="background:${mo ? MOOD_COLORS[mo] || MOOD_COLORS[MOOD_MASC[mo]] || '#888' : 'transparent'}" title="${MONTHS[i]} : ${mo ? esc(mo) : '—'}"><i>${MONTHS[i][0].toUpperCase()}</i></span>`).join('')}</div>
