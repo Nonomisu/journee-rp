@@ -45,7 +45,12 @@ const applyEntry = (id, e) => {
   ENTRY_KEYS.forEach(k => delete s[k]);
   const d = dec(e || {}); delete d.night; delete d.film; delete d.filmLivreur; delete d.rp; delete d.calmWith; delete d.nefaste;
   const pend = d.pendingNews; delete d.pendingNews;
-  if (owns(id)) (pend || []).forEach(n => { if (n?.key && !NEWS.some(x => x.key === n.key)) NEWS.unshift({ ...n, at: n.at || Date.now(), read: false, src: id }); });
+  if (owns(id)) {
+    // La fiche reçue fait foi (autre appareil du même joueur) : une nouvelle en attente qu'elle n'a plus a été retirée là-bas.
+    const keep = new Set((pend || []).map(n => n?.key));
+    for (let i = NEWS.length - 1; i >= 0; i--) { const x = NEWS[i]; if (x.src === id && !x.sent && !keep.has(x.key)) NEWS.splice(i, 1); }
+    (pend || []).forEach(n => { if (n?.key && !NEWS.some(x => x.key === n.key)) NEWS.unshift({ ...n, at: n.at || Date.now(), read: false, src: id }); });
+  }
   Object.assign(s, freshEntry(), d);
   // Anciennes fiches : le moral était rangé avec l'état physique.
   MORAL.forEach(m => { if (s.phys?.has?.(m)) { s.phys.delete(m); s.mental.add(m); } });

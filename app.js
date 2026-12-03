@@ -627,7 +627,17 @@ const MS_NEWS = {
   'Séparation':  (a, b) => `${a} et ${b} se sont séparés…`,
 };
 // Toutes les nouvelles ne partent qu'une fois validée la fiche qui les a déclenchées.
-const newsReady = n => !n.src || !!state[n.src]?.done;
+// Au moment de partir, une nouvelle doit encore correspondre à la fiche : la nuit a pu changer entre-temps,
+// y compris depuis la fiche de l'autre joueur (Viggo qui coche sa nuit avec Khopses, par exemple).
+const newsStillTrue = n => {
+  const [kind, d, who] = String(n.key).split(':');
+  if (d !== keyOf(rpDay) || !who) return true;
+  if (kind === 'client') return nightOf(who).hot && nightOf(who).with === 'client';
+  if (kind === 'call') return nightOf(who).hot && nightOf(who).with === 'client' && !!state[who]?.callPartner;
+  if (kind === 'night') { const [a, b] = who.split('+'); return !!b && nightOf(a).hot && nightOf(a).with === b; }
+  return true;
+};
+const newsReady = n => !n.src || (!!state[n.src]?.done && newsStillTrue(n));
 const myNews = () => NEWS.filter(n => n.to === me && newsReady(n));
 // Nouvelles reçues pendant la journée RP en cours (elle commence à 5 h), lues ou non : historique du jour.
 const newsOfToday = () => myNews().filter(n => n.at && sameDay(new Date(n.at - 5 * 3600e3), rpDay)).sort((a, b) => b.at - a.at);
@@ -1445,6 +1455,7 @@ const nightLine = id => {
   if (n.with) bits.push('avec ' + esc(whoLabel(n.with)));
   if (nn['Nuit chaude']) bits[bits.length - 1] += ` (${esc(nn['Nuit chaude'])})`;
   if (n.with === 'client' && state[id].returnHour != null) bits.push(`retour à ${state[id].returnHour} h`);
+  if (n.with === 'client' && CLIENT_PARTNER[id] && state[id].callPartner) bits.push('appel à ' + nameOf(CLIENT_PARTNER[id]));
   if (isKhurdan(id) && state[id].shell) bits.push('a offert un coquillage');
   if (gotShell(id)) bits.push('a reçu un coquillage au réveil');
   if (isFilmed(id)) bits.push(`filmé et publié en ligne (${viewsLabel(id)})`);
@@ -3226,7 +3237,12 @@ const applyEntry = (id, e) => {
   ENTRY_KEYS.forEach(k => delete s[k]);
   const d = dec(e || {}); delete d.night; delete d.film; delete d.filmLivreur; delete d.rp; delete d.calmWith; delete d.nefaste;
   const pend = d.pendingNews; delete d.pendingNews;
-  if (owns(id)) (pend || []).forEach(n => { if (n?.key && !NEWS.some(x => x.key === n.key)) NEWS.unshift({ ...n, at: n.at || Date.now(), read: false, src: id }); });
+  if (owns(id)) {
+    // La fiche reçue fait foi (autre appareil du même joueur) : une nouvelle en attente qu'elle n'a plus a été retirée là-bas.
+    const keep = new Set((pend || []).map(n => n?.key));
+    for (let i = NEWS.length - 1; i >= 0; i--) { const x = NEWS[i]; if (x.src === id && !x.sent && !keep.has(x.key)) NEWS.splice(i, 1); }
+    (pend || []).forEach(n => { if (n?.key && !NEWS.some(x => x.key === n.key)) NEWS.unshift({ ...n, at: n.at || Date.now(), read: false, src: id }); });
+  }
   Object.assign(s, freshEntry(), d);
   // Anciennes fiches : le moral était rangé avec l'état physique.
   MORAL.forEach(m => { if (s.phys?.has?.(m)) { s.phys.delete(m); s.mental.add(m); } });

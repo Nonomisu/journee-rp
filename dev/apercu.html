@@ -1331,7 +1331,17 @@ const MS_NEWS = {
   'Séparation':  (a, b) => `${a} et ${b} se sont séparés…`,
 };
 // Toutes les nouvelles ne partent qu'une fois validée la fiche qui les a déclenchées.
-const newsReady = n => !n.src || !!state[n.src]?.done;
+// Au moment de partir, une nouvelle doit encore correspondre à la fiche : la nuit a pu changer entre-temps,
+// y compris depuis la fiche de l'autre joueur (Viggo qui coche sa nuit avec Khopses, par exemple).
+const newsStillTrue = n => {
+  const [kind, d, who] = String(n.key).split(':');
+  if (d !== keyOf(rpDay) || !who) return true;
+  if (kind === 'client') return nightOf(who).hot && nightOf(who).with === 'client';
+  if (kind === 'call') return nightOf(who).hot && nightOf(who).with === 'client' && !!state[who]?.callPartner;
+  if (kind === 'night') { const [a, b] = who.split('+'); return !!b && nightOf(a).hot && nightOf(a).with === b; }
+  return true;
+};
+const newsReady = n => !n.src || (!!state[n.src]?.done && newsStillTrue(n));
 const myNews = () => NEWS.filter(n => n.to === me && newsReady(n));
 // Nouvelles reçues pendant la journée RP en cours (elle commence à 5 h), lues ou non : historique du jour.
 const newsOfToday = () => myNews().filter(n => n.at && sameDay(new Date(n.at - 5 * 3600e3), rpDay)).sort((a, b) => b.at - a.at);
@@ -2149,6 +2159,7 @@ const nightLine = id => {
   if (n.with) bits.push('avec ' + esc(whoLabel(n.with)));
   if (nn['Nuit chaude']) bits[bits.length - 1] += ` (${esc(nn['Nuit chaude'])})`;
   if (n.with === 'client' && state[id].returnHour != null) bits.push(`retour à ${state[id].returnHour} h`);
+  if (n.with === 'client' && CLIENT_PARTNER[id] && state[id].callPartner) bits.push('appel à ' + nameOf(CLIENT_PARTNER[id]));
   if (isKhurdan(id) && state[id].shell) bits.push('a offert un coquillage');
   if (gotShell(id)) bits.push('a reçu un coquillage au réveil');
   if (isFilmed(id)) bits.push(`filmé et publié en ligne (${viewsLabel(id)})`);
