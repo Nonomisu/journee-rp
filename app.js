@@ -1831,6 +1831,10 @@ const wrapYear = () => rpDay.getMonth() === 0 ? rpDay.getFullYear() - 1 : rpDay.
 const wrapBanner = (onClick) => wrapReady() ? `<div class="wrap-banner">${icon('star')}<div><b>Et si on revivait cette année ?</b>
   <span>Les wraps ${wrapYear()} sont prêts et ont été envoyés sur Discord.</span></div>${onClick}</div>` : '';
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+// Mois abrégés (frise, mosaïque).
+const MONTHS_SHORT = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+// « à » devant un lieu : au Ralliement, aux Faubourgs, chez Eoor.
+const aLieu = l => /^Le /.test(l) ? 'au ' + esc(l.slice(3)) : /^Les /.test(l) ? 'aux ' + esc(l.slice(4)) : /^Chez /i.test(l) ? 'chez ' + esc(l.slice(5)) : 'à ' + esc(l);
 const fmtDay = d => `${d.getDate()} ${MONTHS[d.getMonth()]}`;
 const listOf = pairs => pairs.length ? pairs.map(([k, n]) => `${esc(k)} <small>×${n}</small>`).join(', ') : '—';
 
@@ -2016,12 +2020,12 @@ const wrapExtrasHtml = (c, y) => {
       ${card('Régions visitées', x.regions.size, x.zones.size + ' zones et lieux distincts')}
       ${card('Chez soi', x.ratioHome + ' %', 'des journées dans sa région')}
       ${card('Sous la pluie', x.rain + ' jours', x.snow ? x.snow + ' jours de neige' : '')}
-      ${x.hot ? card('Plus grosse chaleur', deg(x.hot.t), `le ${fmtDay(x.hot.d)}${x.hot.where ? ' à ' + esc(x.hot.where) : ''}`) : ''}
+      ${x.hot ? card('Plus grosse chaleur', deg(x.hot.t), `le ${fmtDay(x.hot.d)}${x.hot.where ? ' ' + aLieu(x.hot.where) : ''}`) : ''}
     </div>
     <h3 class="wrap-sec">Liens et fêtes</h3>
     <div class="fx-grid">
       ${x.duo ? card("Duo de l'année", esc(x.duo[0]), x.duo[1] + ' moments partagés') : ''}
-      ${(h => h && h.n && h.pair.includes(c.id) ? `<div class="fx hot-duo">${icon('lips')}<span class="fx-label">Duo le plus chaud de l'année</span><b>${h.pair.map(nameOf).join(' & ')}</b><small>${h.n} nuits torrides, record toutes fiches confondues</small><em class="cheer">Bravo les petits coquins</em></div>` : '')(hottestDuo(y))}
+      ${(h => h && h.n && h.pair.includes(c.id) ? `<div class="fx hot-duo">${icon('lips')}<span class="fx-label">Duo le plus chaud de l'année</span><b>${h.pair.map(nameOf).join(' & ')}</b><small>${h.n} nuits torrides, record toutes fiches confondues</small><em class="cheer">${h.pair.every(isFem) ? 'Bravo les petites coquines' : 'Bravo les petits coquins'}</em></div>` : '')(hottestDuo(y))}
       ${x.nightsMonth ? card('Mois le plus torride', MONTHS[x.nightsMonth[0]], x.nightsMonth[1] + ' nuits chaudes') : ''}
       ${x.fests.size ? card('Fêtes vécues', x.fests.size, [...x.fests].slice(0, 3).join(', ')) : ''}
       ${x.bdays ? card('Anniversaires fêtés', x.bdays) : ''}
@@ -2032,9 +2036,9 @@ const wrapExtrasHtml = (c, y) => {
     ${huntYearHtml(c, x)}
     <h3 class="wrap-sec">Météo intérieure</h3>
     <div class="frieze">${x.frieze.map((mo, i) => `<span style="background:${mo ? MOOD_COLORS[mo] || MOOD_COLORS[MOOD_MASC[mo]] || '#888' : 'transparent'}" title="${MONTHS[i]} : ${mo ? esc(mo) : '—'}"><i>${MONTHS[i][0].toUpperCase()}</i></span>`).join('')}</div>
-    <p class="reserved frieze-legend">${x.frieze.map((mo, i) => mo ? `${MONTHS[i].slice(0, 4)}. ${esc(mo).toLowerCase()}` : '').filter(Boolean).slice(0, 4).join(' · ')}…</p>
+    <p class="reserved frieze-legend">${x.frieze.map((mo, i) => mo ? `${MONTHS_SHORT[i]} ${esc(mo).toLowerCase()}` : '').filter(Boolean).slice(0, 4).join(' · ')}…</p>
     <h3 class="wrap-sec">Mosaïque</h3>
-    <div class="mosaic">${MONTHS.map((mo, i) => `<span><i>${mo.slice(0, 3)}.</i></span>`).join('')}</div>
+    <div class="mosaic">${MONTHS_SHORT.map(mo => `<span><i>${mo}</i></span>`).join('')}</div>
     <p class="reserved">Dans l'appli, chaque case affichera une capture du mois.</p>
     ${ps ? `<h3 class="wrap-sec">Face-à-face</h3>
       <table class="duel"><thead><tr><th></th><th>${esc(me.name)}</th><th>${esc(ps.name)}</th></tr></thead><tbody>
@@ -2044,7 +2048,7 @@ const wrapExtrasHtml = (c, y) => {
         <tr><th>Activité phare</th><td>${esc(me.top)}</td><td>${esc(ps.top)}</td></tr></tbody></table>` : ''}
     <h3 class="wrap-sec">Les petites hontes</h3>
     <ul class="shames">
-      ${x.drunk ? `<li>A fini ivre ${x.drunk} fois.</li>` : `<li>Pas une seule ivresse. Exemplaire, ou très discret${x.fem ? 'e' : ''}.</li>`}
+      ${x.drunk ? `<li>A fini ivre ${x.drunk} fois.</li>` : `<li>Pas une seule ivresse. Exemplaire, ou très ${x.fem ? 'discrète' : 'discret'}.</li>`}
       ${x.hurt ? `<li>${x.hurt} blessure${x.hurt > 1 ? 's' : ''} au compteur.</li>` : ''}
       ${x.curfew ? `<li>${x.curfew} jours de couvre-feu subis à l'Iloh.</li>` : ''}
       ${x.least ? `<li>Activité la plus négligée : « ${esc(x.least[0])} », ${x.least[1]} fois. ${c.name}, voyons.</li>` : ''}
@@ -2091,8 +2095,8 @@ function renderHistory(id) {
           <div><b>${ws.trips}</b><span>voyages</span></div>
           <div><b>${doneArcs.length}</b><span>arcs bouclés</span></div></div>
         <dl class="stats-list">
-          <div><dt>Ce qui l'a occupé</dt><dd>${listOf(ws.acts)}</dd></div>
-          <div><dt>Là où on l'a vu</dt><dd>${listOf(ws.places)}</dd></div>
+          <div><dt>Ce qui l'a occupé${isFem(id) ? 'e' : ''}</dt><dd>${listOf(ws.acts)}</dd></div>
+          <div><dt>Là où on l'a vu${isFem(id) ? 'e' : ''}</dt><dd>${listOf(ws.places)}</dd></div>
           <div><dt>Humeur de l'année</dt><dd>${listOf(ws.moods)}</dd></div>
           ${ws.hottest ? `<div><dt>Jour le plus chaud</dt><dd>${deg(ws.hottest.max)} le ${fmtDay(ws.hottest.d)}</dd></div>
           <div><dt>Jour le plus froid</dt><dd>${deg(ws.coldest.min)} le ${fmtDay(ws.coldest.d)}</dd></div>` : ''}
