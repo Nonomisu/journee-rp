@@ -1172,6 +1172,11 @@ const worksTonight = id => !!WORKDAYS[id]?.has(weekday(rpDay));
 // Un jour de travail de Khopses, ni Viggo ni Khopses ne peuvent cocher leur nuit ensemble (dans les deux sens).
 const busyOf = (id, w) => !w || !isChar(w) ? null : CLIENT_PARTNER[w] === id && worksTonight(w) ? w : CLIENT_PARTNER[id] === w && worksTonight(id) ? id : null;
 const blockedWith = (id, w) => !!busyOf(id, w);
+// Personnage dont la nuit chaude est déjà notée avec un client ou un PNJ : on ne la lui retire pas depuis une autre fiche
+// (Viggo qui coche sa nuit alors que Khopses est avec un client effaçait la nuit de Khopses).
+const takenBy = (id, w) => { const t = w && isChar(w) ? nightsBy[w] : null; return t?.hot && t.with && t.with !== id && !isChar(t.with) ? t.with : null; };
+// Partenaire proposé d'office : seulement s'il est libre ce soir-là.
+const freePartner = id => { const p = partnerOf(id); return p && !blockedWith(id, p) && !takenBy(id, p) && !(nightsBy[p]?.hot && nightsBy[p].with && nightsBy[p].with !== id) ? p : null; };
 const workdaysBlock = id => !WORKDAYS[id] ? '' : `<section><h2>Jours de travail</h2>
   <div class="place-list" role="group" aria-label="Jours de travail récurrents">${DAY_NAMES.map((d, i) => `<button type="button" data-workday="${i + 1}" aria-pressed="${WORKDAYS[id].has(i + 1)}">${d}</button>`).join('')}</div>
   <p class="reserved">${worksTonight(id) ? `${nameOf(id)} travaille ce soir : pas de nuit possible avec ${nameOf(CLIENT_PARTNER[id])}.` : `Ces soirs-là, pas de nuit possible avec ${nameOf(CLIENT_PARTNER[id])}.`}</p>
@@ -1742,7 +1747,7 @@ const setCalm = (id, on, w) => {
   const unlink = x => { const o = calmBy[x]?.with; if (o && isChar(o) && calmBy[o]?.with === x) { delete calmBy[o]; syncCalmState(o); dropNews([calmKey(x, o)]); } delete calmBy[x]; syncCalmState(x); };
   unlink(id);
   if (!on) return;
-  const p = w === undefined ? (blockedWith(id, partnerOf(id)) ? null : partnerOf(id)) : (w || null);
+  const p = w === undefined ? freePartner(id) : (w || null);
   if (p && isChar(p)) unlink(p);
   calmBy[id] = { with: p }; syncCalmState(id);
   if (nightOf(id).hot) setNight(id, false);
@@ -1827,8 +1832,8 @@ const setProtect = (man, v) => { state[man].protect = v; lastProtect[man] = v; c
 const setNight = (id, hot, w) => {
   const old = nightsBy[id]?.with;
   if (old && isChar(old) && nightsBy[old]?.with === id) nightsBy[old] = { hot:false, with:null };
-  const dflt = blockedWith(id, partnerOf(id)) ? '' : partnerOf(id);
-  if (blockedWith(id, w)) return;
+  const dflt = freePartner(id) || '';
+  if (blockedWith(id, w) || takenBy(id, w)) return;
   nightsBy[id] = { hot, with: hot ? (w ?? dflt) : null };
   const nw = nightsBy[id].with;
   if (old && old !== nw) {
@@ -3533,7 +3538,7 @@ function renderCharNow(id) {
       ${blockedWith(id, n.partner) ? `<p class="reserved">${busyOf(id, n.partner) === id ? `${nameOf(id)} travaille ce soir (jour de travail récurrent) : pas de nuit avec ${nameOf(n.partner)}.` : `${nameOf(n.partner)} travaille ce soir (jour de travail récurrent).`}</p>` : ''}
       ${n.partnerAway ? `<p class="reserved">${nameOf(n.partner)} était avec ${esc(whoLabel(n.partnerAway))}${n.partnerAway === 'client' && state[n.partner].returnHour != null ? ` (retour à ${state[n.partner].returnHour} h)` : ''} cette nuit.</p>` : ''}
       ${n.hot ? `<div class="place-list" role="group" aria-label="Avec qui ?">
-          ${[...new Set([n.partner, ...loversOf(id), ...(id === 'khopses' ? ['client'] : []), ...(id === DJ.partner && djLate() && state[id].wait === 'livre' && state[id].door === 'occupee' ? [DELIVERY_GUY] : [])].filter(Boolean))].map(w => `<span class="with-chip"><button type="button" data-with="${esc(w)}" aria-pressed="${n.with === w}" ${blockedWith(id, w) ? `disabled title="${esc(whoLabel(busyOf(id, w)))} travaille ce soir"` : ''}>${icon('lips')}${esc(w === 'client' ? 'Un client' : whoLabel(w))}</button>${loversOf(id).includes(w) ? `<button type="button" class="link small" data-lover-del="${esc(w)}" aria-label="Retirer ${esc(whoLabel(w))}">×</button>` : ''}</span>`).join('')}
+          ${[...new Set([n.partner, ...loversOf(id), ...(id === 'khopses' ? ['client'] : []), ...(id === DJ.partner && djLate() && state[id].wait === 'livre' && state[id].door === 'occupee' ? [DELIVERY_GUY] : [])].filter(Boolean))].map(w => `<span class="with-chip"><button type="button" data-with="${esc(w)}" aria-pressed="${n.with === w}" ${blockedWith(id, w) ? `disabled title="${esc(whoLabel(busyOf(id, w)))} travaille ce soir"` : takenBy(id, w) ? `disabled title="${esc(whoLabel(w))} a déjà sa nuit avec ${esc(whoLabel(takenBy(id, w)))}"` : ''}>${icon('lips')}${esc(w === 'client' ? 'Un client' : whoLabel(w))}</button>${loversOf(id).includes(w) ? `<button type="button" class="link small" data-lover-del="${esc(w)}" aria-label="Retirer ${esc(whoLabel(w))}">×</button>` : ''}</span>`).join('')}
         </div>
         <div class="special-row"><input type="text" id="lover-new-${id}" enterkeyhint="done" autocapitalize="words" placeholder="Nom d'un personnage ou d'un PNJ"><button type="button" class="btn" id="lover-add-${id}">Ajouter</button></div>
         ${loverMsg ? `<p class="reserved lover-msg">${esc(loverMsg)}</p>` : ''}

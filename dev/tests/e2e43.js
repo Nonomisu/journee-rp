@@ -24,13 +24,14 @@ const ok = (c, l) => { console.log((c ? '  ok  ' : '  ÉCHEC ') + l); if (!c) pr
   let ks = await news(elle); ok(ks.some(k => k.includes('call')) && ks.some(k => k.includes('client')), 'nouvelles client + appel envoyées');
   await elle.close();
 
-  // 2. Nono coche ensuite la nuit de Viggo avec Khopses : plus d'appel ni de client à la validation.
+  // 2. Nono tente ensuite de cocher la nuit de Viggo avec Khopses : refusé, la nuit avec le client reste et ses nouvelles partent.
   await reset(); elle = await open('f2', 'jynette@example.com'); const nono = await open('f1', process.env.NONO_EMAIL);
   await clientCall(elle); await elle.waitForTimeout(1500);
   await nono.evaluate(() => { go('viggo'); setNight('viggo', true, 'khopses'); document.body.click(); }); await nono.waitForTimeout(2000);
-  ok(await elle.evaluate(() => nightOf('khopses').with === 'viggo'), 'Jynette voit la nuit avec Viggo');
+  ok(await elle.evaluate(() => nightOf('khopses').with === 'client'), 'la nuit de Khopses reste avec le client');
   await validate(elle);
-  ks = await news(elle); ok(!ks.some(k => k.includes('call') || k.includes('client')), 'ni appel ni client envoyés : ' + ks.join(', '));
+  ks = await news(elle); ok(ks.some(k => k.includes('call')) && ks.some(k => k.includes('client')), 'appel et client envoyés : ' + ks.join(', '));
+  ok(await elle.evaluate(() => { const k = NEWS.find(n => n.key.startsWith('call:')); state.khopses.callPartner = false; const r = !newsStillTrue(k); state.khopses.callPartner = true; return r; }), 'garde-fou : un appel décoché ne part pas');
   await elle.close(); await nono.close();
 
   // 3. Deux appareils de Jynette : appel décoché sur l'un, validation sur l'autre.
