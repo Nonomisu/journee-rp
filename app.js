@@ -1769,8 +1769,9 @@ const dayRecord = (c, d) => {
   const s = state[c.id], city = defaultCity(c.id);
   const cond = city ? (() => { const tp = tempAt(city, d); return { ...cityWeather(city, tp, d), tp }; })() : null;
   if (sameDay(d, rpDay)) {
-    const filled = s.done || s.mood || s.checked.size || rpPlayed[c.id] || s.trip;
-    return filled ? { rp: rpPlayed[c.id] || null, mood: s.mood, acts: [...s.checked], slots: s.slots, place: s.places.size ? [...s.places][0] : '', region: s.region || homeRegion(c.id),
+    const bAdd = ilohAddedOf(ilohBackOf(c.id, d), s.checked);   // activités communes acceptées dans Iloh Khurdan / S9 Interact'
+    const filled = s.done || s.mood || s.checked.size || rpPlayed[c.id] || s.trip || bAdd.length;
+    return filled ? { rp: rpPlayed[c.id] || null, mood: s.mood, acts: [...s.checked], ilohAdded: bAdd, slots: s.slots, place: s.places.size ? [...s.places][0] : '', region: s.region || homeRegion(c.id),
       cond, hot: nightOf(c.id).hot, with: nightOf(c.id).with || null, trip: !!s.trip, tripInfo: s.trip ? { from: s.trip.from.region, to: s.trip.to.region, modes: [...(s.trip.modes || [])], minutes: s.trip.minutes || 0, reason: s.trip.reason || '' } : null,
       phys: [...(s.phys || [])], mental: [...(s.mental || [])], nightStates: [...(s.nightStates || [])], nightNote: s.nightNote || '', nightNotes: { ...(s.nightNotes || {}) }, calmWith: calmWithOf(c.id), intime: s.intime || '', nefaste: [NEF.host, NEF.partner].includes(c.id) ? nefText() : '', faits: s.faits || '', intimeWith: [...(s.intimeWith || [])], withActs: { ...(s.withActs || {}) }, privWith: { ...(s.privWith || {}) }, notes: { ...(s.stateNotes || {}) }, real: true } : null;
   }
@@ -1778,17 +1779,21 @@ const dayRecord = (c, d) => {
   const e0 = HISTORY[c.id]?.[keyOf(d)];
   // Jouée en RP : notée sur sa fiche, ou sur celle de son partenaire de jeu (la sienne a pu ne pas être enregistrée)
   const rp = e0?.rp || C.find(x => x.id !== c.id && HISTORY[x.id]?.[keyOf(d)]?.rp === c.id)?.id || null;
-  if (!rp && (!e0 || !(e0.done || e0.mood || e0.checked?.size || e0.checked?.length || e0.trip))) return null;
+  // Activités communes acceptées dans Iloh Khurdan / S9 Interact' ce jour-là : comptées avec celles de la fiche.
+  const back = ilohBackOf(c.id, d), bAdd = back ? ilohAddedOf(back, [...(e0?.checked || [])]) : [];
+  if (!rp && !bAdd.length && (!e0 || !(e0.done || e0.mood || e0.checked?.size || e0.checked?.length || e0.trip))) return null;
   const e = e0 || {};
-  return { rp, mood: e.mood || '', acts: [...(e.checked || [])].filter(a => a !== 'Voyage'), slots: e.slots || {}, place: [...(e.places || [])][0] || '', region: e.region || homeRegion(c.id),
+  return { rp, mood: e.mood || '', acts: [...(e.checked || [])].filter(a => a !== 'Voyage'), ilohAdded: bAdd, slots: e.slots || {}, place: [...(e.places || [])][0] || '', region: e.region || homeRegion(c.id),
     cond, hot: !!e.night?.hot, with: e.night?.with || null, trip: !!e.trip,
     tripInfo: e.trip ? { from: e.trip.from?.region, to: e.trip.to?.region, modes: [...(e.trip.modes || [])], minutes: e.trip.minutes || 0, reason: e.trip.reason || '' } : null,
     phys: [...(e.phys || [])].filter(p => !MORAL.includes(p)), mental: [...(e.mental || []), ...[...(e.phys || [])].filter(p => MORAL.includes(p))],
-    notes: e.stateNotes || {}, nightStates: [...(e.nightStates || [])], nightNote: e.nightNote || '', nightNotes: e.nightNotes || {}, calmWith: e.calmWith || null, intime: e.intime || '', nefaste: e.nefaste || '', faits: e.faits || '', intimeWith: [...(e.intimeWith || [])], withActs: e.withActs || {}, privWith: e.privWith || {}, real: true };
+    notes: e.stateNotes || {}, nightStates: [...(e.nightStates || [])], nightNote: e.nightNote || '', nightNotes: e.nightNotes || {}, calmWith: e.calmWith || null, intime: e.intime || '', nefaste: e.nefaste || '', faits: e.faits || '', intimeWith: [...(e.intimeWith || [])], withActs: { ...Object.fromEntries(bAdd.map(l => [l, back.with?.[l] || []])), ...(e.withActs || {}) }, privWith: e.privWith || {}, real: true };
 };
 // Journées enregistrées, par personnage puis par date (clé keyOf) — remplies par sync.js.
 const HISTORY = {};
 const daysIn = (y, m) => new Date(y, m + 1, 0).getDate();
+// Activités d'une journée pour les statistiques et le wrap : celles de la fiche, plus les activités communes acceptées dans Iloh Khurdan / S9 Interact'.
+const actsOf = r => [...r.acts, ...(r.ilohAdded || [])];
 const tally = arr => Object.entries(arr.reduce((o, x) => (o[x] = (o[x] || 0) + 1, o), {})).sort((a, b) => b[1] - a[1]);
 // Nuit chaude d'un personnage un jour donné : celle de sa fiche, ou celle cochée par son ou sa partenaire
 // (la fiche du partenaire suffit, même si la sienne n'a pas été remplie ce jour-là).
@@ -1804,7 +1809,7 @@ const statsFor = (c, days) => {
   const temps = recs.filter(([, r]) => r.cond).map(([d, r]) => ({ d, max: r.cond.tp.max, min: r.cond.tp.min }));
   return {
     filled: recs.length, total: days.filter(d => d <= rpDay).length,
-    acts: tally(recs.flatMap(([, r]) => r.acts)).slice(0, 3),
+    acts: tally(recs.flatMap(([, r]) => actsOf(r))).slice(0, 3),
     places: tally(recs.map(([, r]) => r.place).filter(Boolean)).slice(0, 3),
     moods: tally(recs.map(([, r]) => r.mood).filter(Boolean)).slice(0, 2),
     weather: tally(recs.filter(([, r]) => r.cond).map(([, r]) => r.cond.label)).slice(0, 2),
@@ -1871,7 +1876,7 @@ const wrapExtras = (c, y) => {
   const snow = withCond.filter(([, r]) => ['Neige', 'Blizzard'].includes(r.cond.label)).length;
   const hot = withCond.reduce((a, [d, r]) => !a || r.cond.tp.max > a.t ? { t:r.cond.tp.max, d, where:r.place } : a, null);
   // liens
-  const names = tally(filled.flatMap(([, r]) => r.acts.flatMap(a => (a.match(/(?:avec|de|à) ([A-ZÉ][\wéèï'-]+)/g) || []).map(m => m.replace(/^(avec|de|à) /, '')))
+  const names = tally(filled.flatMap(([, r]) => actsOf(r).flatMap(a => (a.match(/(?:avec|de|à) ([A-ZÉ][\wéèï'-]+)/g) || []).map(m => m.replace(/^(avec|de|à) /, '')))
     .filter(n => !['Rhalgr', 'Werlyt', 'Bazar', 'Gridania', 'Ala', 'Rocasternes', 'Khurdans', 'Ul', 'La'].includes(n))));
   const nightsByMonth = tally(filled.filter(([, r]) => r.hot).map(([d]) => d.getMonth()));
   // fêtes et jours spéciaux
@@ -1882,7 +1887,7 @@ const wrapExtras = (c, y) => {
   const physAll = filled.flatMap(([, r]) => r.phys);
   const drunk = physAll.filter(x => x === 'Ivresse').length, hurt = physAll.filter(x => x === 'Blessure').length;
   const curfew = c.groups.includes('Khurdans') && !(EVENTS[0].except || []).includes(c.id) ? filled.filter(([d]) => d >= new Date(y, 9, 1)).length : 0;
-  const actCount = tally(filled.flatMap(([, r]) => r.acts));
+  const actCount = tally(filled.flatMap(([, r]) => actsOf(r)));
   const neglected = allActs(c).filter(a => !actCount.some(([k]) => k === a));
   const low = actCount.length && actCount[actCount.length - 1][1] <= actCount[0][1] / 4 ? actCount[actCount.length - 1] : null;
   const least = neglected.length ? [neglected[0], 0] : low;
@@ -1944,7 +1949,7 @@ const battleHtml = (c, x) => {
         : `Mention spéciale à ${L(ra)}, ${F(ra) ? 'celle' : 'celui'} ${fem ? 'qui lui a le plus fait trembler les jambes' : 'qui a le plus vidé ses réserves'} : ${ra.rough} réveil${ra.rough > 1 ? 's' : ''} « ${physLabel(c.id, 'Éprouvé de la nuit').toLowerCase()} ».${ra.n < a.n ? ' Moins souvent, mais plus fort.' : ''}`}</p>
     </div>`;
 };
-const faceStats = (c, y) => { const x = wrapExtras(c, y); return { name:c.name, days:x.filled.length, trips:x.trips.length, km:x.km, nights:x.filled.filter(([, r]) => r.hot).length, top: tally(x.filled.flatMap(([, r]) => r.acts))[0]?.[0] || '—' }; };
+const faceStats = (c, y) => { const x = wrapExtras(c, y); return { name:c.name, days:x.filled.length, trips:x.trips.length, km:x.km, nights:x.filled.filter(([, r]) => r.hot).length, top: tally(x.filled.flatMap(([, r]) => actsOf(r)))[0]?.[0] || '—' }; };
 const wrapExtrasHtml = (c, y) => {
   const x = wrapExtras(c, y), lateRatio = pct(x.late, x.late + x.early);
   const card = (label, value, small = '') => `<div class="fx"><span class="fx-label">${label}</span><b>${value}</b>${small ? `<small>${small}</small>` : ''}</div>`;
