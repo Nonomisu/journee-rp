@@ -1,0 +1,8 @@
+{
+  "name": "veille-vps",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Veille du VPS : alerte Discord si les services ne joignent plus Google / Firebase ou plantent",
+  "main": "index.js",
+  "dependencies": { "pm2": "7.1.1" }
+}
