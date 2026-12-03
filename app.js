@@ -1924,6 +1924,26 @@ const hottestDuo = y => hotDuoCache[y] ||= PAIRS.map(p => {
   const n = days.filter(d => p.some(id => { const r = dayRecord(C.find(c => c.id === id), d); return r?.hot && (!r.with || p.includes(r.with)); })).length;   // nuits passées ensemble
   return { pair:p, n };
 }).sort((a, b) => b.n - a.n)[0];
+// Duo de l'année : parmi tous les duos de personnages, celui qui a fait le plus d'activités ensemble
+// (« avec d'autres personnages » sous les activités, et activités communes acceptées dans Iloh Khurdan / S9 Interact').
+// Une même activité notée sur les deux fiches ne compte qu'une fois ; à trois ou plus, chaque duo présent compte.
+const actDuo = y => {
+  const key = 'acts:' + y; if (key in hotDuoCache) return hotDuoCache[key];
+  const days = Array.from({ length:366 }, (_, i) => new Date(y, 0, 1 + i)).filter(d => d.getFullYear() === y && d <= rpDay);
+  const seen = new Set(), n = {};
+  for (const c of C) for (const d of days) {
+    const r = dayRecord(c, d); if (!r?.withActs) continue;
+    for (const [l, who] of Object.entries(r.withActs)) {
+      const ppl = [...new Set([c.id, ...[].concat(who || [])].filter(isChar))].sort();
+      for (let i = 0; i < ppl.length; i++) for (let j = i + 1; j < ppl.length; j++) {
+        const pk = ppl[i] + '+' + ppl[j], k = keyOf(d) + '|' + l + '|' + pk;
+        if (!seen.has(k)) { seen.add(k); n[pk] = (n[pk] || 0) + 1; }
+      }
+    }
+  }
+  const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
+  return hotDuoCache[key] = best ? { pair: best[0].split('+'), n: best[1] } : null;
+};
 // Duel sous les draps (wrap de Taiga) : qui a passé le plus de nuits chaudes avec elle ?
 const nightPartners = (c, x) => [...new Set(x.filled.filter(([, r]) => r.hot).map(([, r]) => r.with || partnerOf(c.id)).filter(w => w && w !== 'client'))];
 const battleHtml = (c, x) => {
@@ -2024,7 +2044,7 @@ const wrapExtrasHtml = (c, y) => {
     </div>
     <h3 class="wrap-sec">Liens et fêtes</h3>
     <div class="fx-grid">
-      ${x.duo ? card("Duo de l'année", esc(x.duo[0]), x.duo[1] + ' moments partagés') : ''}
+      ${(dd => dd ? card("Duo de l'année", dd.pair.map(nameOf).map(esc).join(' & '), `${dd.n} activité${dd.n > 1 ? 's' : ''} ensemble, record toutes fiches confondues`) : '')(actDuo(y))}
       ${(h => h && h.n && h.pair.includes(c.id) ? `<div class="fx hot-duo">${icon('lips')}<span class="fx-label">Duo le plus chaud de l'année</span><b>${h.pair.map(nameOf).join(' & ')}</b><small>${h.n} nuits torrides, record toutes fiches confondues</small><em class="cheer">${h.pair.every(isFem) ? 'Bravo les petites coquines' : 'Bravo les petits coquins'}</em></div>` : '')(hottestDuo(y))}
       ${x.nightsMonth ? card('Mois le plus torride', MONTHS[x.nightsMonth[0]], x.nightsMonth[1] + ' nuits chaudes') : ''}
       ${x.fests.size ? card('Fêtes vécues', x.fests.size, [...x.fests].slice(0, 3).join(', ')) : ''}

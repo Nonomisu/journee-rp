@@ -36,6 +36,7 @@ NONO_EMAIL=… node dev/tests/e2e44.js             # nuit de Khopses avec un cli
 NONO_EMAIL=… node dev/tests/e2e45.js             # wrap : activités communes acceptées dans Iloh Khurdan / S9 Interact' comptées
 NONO_EMAIL=… node dev/tests/e2e46.js             # wrap de Khopses : « Côté clients » et duel clients contre Viggo
 node dev/tests/e2e47.js                          # wrap : accords selon le genre, « au Ralliement », mois abrégés
+NONO_EMAIL=… node dev/tests/e2e48.js             # wrap : duo de l'année (activités faites ensemble, toutes fiches confondues)
 node dev/tests/e2e36.js                          # jour de travail de Khopses : pas de nuit avec Viggo, dans les deux sens
 NONO_EMAIL=… node dev/tests/e2e20.js             # Iloh Khurdan : masquer une activité (ce jour-là, toujours)
 NONO_EMAIL=… node dev/tests/e2e21.js             # Echo et Prism : commande de malbouffe commune (même restaurant)
