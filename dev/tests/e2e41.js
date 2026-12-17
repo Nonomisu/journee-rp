@@ -45,6 +45,12 @@ const ok = (c, l) => { console.log((c ? '  ok  ' : '  ÉCHEC ') + l); if (!c) pr
   ok((await p.textContent('.proj-cat')).includes('Étape en cours : « Charpente »') && await box('Couper du bois').isChecked() && !(await p.textContent('.proj-cat')).includes('envoi…'), 'résumé reçu : étape 2 débloquée, participation confirmée');
   ok(await box('Tanner les peaux').isDisabled(), 'pas de 2e participation le même jour');
 
+  console.log('Étape réservée à d\'autres personnages');
+  await setLive(`L.projects.push({ id: 'pr3', title: 'Expédition', named: true, mode: 'suite', prog: 0, total: 2, mine: {}, steps: [{ name: 'Les élus', goal: 2, n: 0, open: true }],
+    acts: [{ act: 'Préparer l\\'expédition', open: true, tag: 'Étape 1', deny: ['tamachag'], only: 'Boroo et Taiga' }] });`); await p.waitForTimeout(800);
+  const ex = p.locator('.proj-cat', { hasText: 'Expédition' });
+  ok(await ex.locator('input').isDisabled() && (await ex.textContent()).includes('Réservée à Boroo et Taiga'), 'Tamachag : action réservée à Boroo et Taiga, impossible à cocher');
+  await setLive(`L.projects.pop();`); await p.waitForTimeout(600);
   console.log('Annulation');
   await box('Couper du bois').click(); await p.waitForTimeout(300);
   o = await ops(); ok(o.at(-1).on === false && o.at(-1).act === 'Couper du bois', 'décocher : participation retirée');

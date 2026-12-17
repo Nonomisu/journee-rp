@@ -1695,7 +1695,8 @@ const ilohLiveHtml = id => { if (!ilohLiveFor(id)) return '';
 const ilohProjMine = (id, P) => { const pend = ilohPend(id, o => o.op === 'projDo' && o.pid === P.id).at(-1); return pend ? (pend.on ? pend.act : null) : P.mine?.[id] || null; };
 const ilohProjHtml = id => { const L = ilohLiveFor(id) ? ILOH_LIVE.projects || [] : []; if (!L.length) return '';
   return `<div class="proj-cats">${L.map(P => { const mine = ilohProjMine(id, P), wait = ilohPend(id, o => o.op === 'projDo' && o.pid === P.id).length, cur = P.steps.filter(x => x.open);
-    const rows = [...P.acts].sort((a, b) => !a.open - !b.open);
+    // Étape réservée à d'autres personnages : l'action est fermée pour celui-ci.
+    const rows = P.acts.map(a => a.open && a.deny?.includes(id) ? { ...a, open: false, tag: `Réservée à ${a.only}` } : a).sort((a, b) => !a.open - !b.open);
     let acc = 0;
     return `<details class="cat fold proj-cat" data-fold="proj-${esc(P.id)}" ${isFolded(id, 'proj-' + P.id) ? '' : 'open'}>
       <summary><h3>Projet · ${esc(P.title)}<small> · ${P.prog}/${P.total}</small></h3></summary>
@@ -1731,7 +1732,7 @@ document.addEventListener('click', e => { const t = e.target, id = current; if (
   const pj = t.closest('[data-iloh-proj]'); if (pj) { const P = (ILOH_LIVE.projects || []).find(x => x.id === pj.dataset.ilohProj), l = pj.dataset.ilohPact; if (!P) return;
     const mine = ilohProjMine(id, P), a = P.acts.find(x => x.act === l);
     if (mine === l) ilohOp(id, { op: 'projDo', pid: P.id, act: l, on: false });
-    else if (!mine && a?.open) { const s = state[id], c = C.find(x => x.id === id);
+    else if (!mine && a?.open && !a.deny?.includes(id)) { const s = state[id], c = C.find(x => x.id === id);
       if (!allActs(c).includes(l) && !s.specials.includes(l)) s.specials.push(l);
       s.checked.add(l); ilohOp(id, { op: 'projDo', pid: P.id, act: l, on: true }); ilohRepost(id); }
     return ilohRefresh(); }
